@@ -1,0 +1,155 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schedulo</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body{margin:0;background:#edf1fc;color:#0b1433;font:16px/1.45 Arial,sans-serif}
+header{background:#0b1433;color:#fff;padding:20px;font-size:2rem;font-weight:700}
+main{max-width:640px;margin:auto;padding:14px}
+input,select,button{font:inherit;padding:11px;border-radius:10px;border:1px solid #c9d3ee;background:#fff;color:#0b1433;max-width:100%}
+button{font-weight:700}.go,button.on{background:#fdb022;border-color:#fdb022}
+form{display:grid;gap:8px}
+.row{background:#fff;border-radius:12px;padding:12px;margin:8px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.row small{display:block;color:#56607c}
+.yes{background:#0e7c5a;color:#fff}.no{background:#d2284a;color:#fff}
+.pie{width:76px;height:76px;border-radius:50%}
+.scroll{overflow-x:auto}table{width:100%;min-width:340px;table-layout:fixed;border-spacing:3px}
+th{font-size:.75rem}td{background:#ccd9fa;border-radius:8px;text-align:center;font-size:.72rem;padding:6px 2px;overflow-wrap:anywhere}
+td.x{background:#d2284a;color:#fff}td.m{background:#fdb022}td.e{background:#fff}
+[hidden]{display:none!important}
+</style>
+<header>Schedulo</header>
+<main>
+<p id="msg" role="status"></p>
+<div id="start">
+ <form id="join"><h2>I’m a classmate</h2><input name="code" placeholder="Class code" required><button class="go">Join class</button></form>
+ <form id="login"><h2>I’m the CR</h2><button type="button" id="google" class="go">Sign in with Google</button><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button class="go">Sign in</button><button type="button" id="signup">New CR? Create account</button></form>
+</div>
+<form id="create" hidden><h2>Create your class</h2><input name="code" placeholder="Class code (6+ characters)" minlength="6" required><button class="go">Continue</button></form>
+<div id="app" hidden>
+ <p id="nav"><button data-t="today">Today</button> <button data-t="week">Week</button> <button data-t="due">Assignments</button> <button data-t="att">Attendance</button> <button data-t="cal">Calendar</button> <button data-t="cr">CR tools</button></p>
+ <p><button id="alerts">Turn on alerts</button> <button id="out">Leave</button></p>
+ <div id="view"></div>
+ <div id="cr" hidden>
+  <h3>Scan timetable (PDF or photo)</h3><input type="file" data-kind="timetable" accept="image/*,application/pdf">
+  <h3>Scan academic calendar</h3><input type="file" data-kind="calendar" accept="image/*,application/pdf">
+  <p><button type="button" class="go" id="keep" hidden>Save scanned result</button></p><div id="preview"></div>
+  <h3>Add a calendar date</h3>
+  <form id="fCal"><input name="title" placeholder="Name" required><input type="date" name="date" required><select name="type"><option value="holiday">Holiday</option><option value="working">Working Saturday</option><option value="event">Event or exam</option></select><select name="follows"><option value="0">No weekday followed</option><option value="1">Follows Monday</option><option value="2">Follows Tuesday</option><option value="3">Follows Wednesday</option><option value="4">Follows Thursday</option><option value="5">Follows Friday</option></select><input name="names" placeholder="Or class names, comma separated"><button class="go">Add date</button></form>
+  <h3>Add or permanently change a class</h3>
+  <form id="fClass"><select name="cid" id="edit"></select><input name="subject" placeholder="Subject" required><select name="day"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select><label>Starts <input type="time" name="start" required></label><label>Ends <input type="time" name="end" required></label><input name="room" placeholder="Room" required><button class="go">Save class</button></form>
+  <h3>Change one day</h3>
+  <form id="fChange"><select name="classId" id="pick" required></select><label>Date of that class <input type="date" name="date" required></label><select name="type"><option value="cancel">Cancel</option><option value="move">Reschedule</option><option value="room">Change room</option></select><label>New date <input type="date" name="newDate"></label><label>New start <input type="time" name="start"></label><input name="room" placeholder="New room"><button class="go">Save change</button></form>
+  <h3>Add an assignment</h3>
+  <form id="fTask"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject" required><label>Due <input type="datetime-local" name="due" required></label><button class="go">Add assignment</button></form>
+  <h3>Remove</h3><div id="remove"></div>
+ </div>
+</div>
+</main>
+<script>
+const URL_='https://dsciyevayeysvsaqsizs.supabase.co',KEY='sb_publishable_ET86rxMWH5il8eKRkCLuUQ_sn2vKggp',VAPID='BB207SEWwCFJ_AmYuZNdmB6tnDdd5V0hr11UcUM_oCbyJdYrHU_85oTwBytGJWATaKGc8-_RNBI6r_uTWkag0mg';
+const $=s=>document.querySelector(s),say=t=>$('#msg').textContent=t;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let token='',code='',data,tab='today';
+async function api(path,method='GET',body){
+ const h={apikey:KEY,'Content-Type':'application/json',Prefer:'return=representation'};
+ if(token)h.Authorization='Bearer '+token;
+ const r=await fetch(URL_+path,{method,headers:h,body:body&&JSON.stringify(body)}),t=await r.text();
+ if(!r.ok)throw r.status;return t?JSON.parse(t):null;
+}
+const fill=d=>({classes:[],changes:[],tasks:[],calendar:[],...d});
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const calOn=(date,type)=>data.calendar.find(e=>e.type==type&&date>=e.date&&date<=(e.end||e.date));
+const norm=t=>String(t).toLowerCase().replace(/[^a-z0-9]/g,'');
+function onDate(date){
+ const out=[],work=calOn(date,'working'),holiday=!work&&calOn(date,'holiday');
+ let list=data.classes.filter(c=>c.day==(+work?.follows||new Date(date+'T00:00').getDay()));
+ if(work&&!+work.follows&&work.subjects?.length)list=work.subjects.map(n=>{const c=data.classes.find(c=>norm(c.subject)==norm(n.subject));
+  return{id:c?.id||'s'+norm(n.subject),subject:c?.subject||n.subject,start:n.start||c?.start||'TBA',end:n.end||c?.end||'',room:n.room||c?.room||'TBA'}});
+ for(const c of list){const x=data.changes.find(h=>h.classId==c.id&&h.date==date);
+  if(x?.type=='room')out.push({...c,room:x.room,note:'New room',cls:'m'});
+  else if(x)out.push({...c,note:x.type=='cancel'?'Cancelled':'Moved',cls:'x',off:true});
+  else if(holiday)out.push({...c,note:'Holiday',cls:'x',off:true});
+  else out.push(c);}
+ for(const m of data.changes){const c=m.type=='move'&&m.newDate==date&&data.classes.find(c=>c.id==m.classId);if(c)out.push({...c,start:m.start,end:'',room:m.room||c.room,note:'Rescheduled',cls:'m'})}
+ return out.sort((a,b)=>a.start.localeCompare(b.start));
+}
+const calRow=e=>row(esc(e.title),esc(`${e.date}${e.end&&e.end!=e.date?' to '+e.end:''}, ${e.type}${+e.follows?', follows '+DN[e.follows]:''}${e.subjects?.length?': '+e.subjects.map(x=>x.subject).join(', '):''}`));
+const row=(a,b,x='')=>`<div class="row"><div><b>${a}</b><small>${b}</small></div>${x}</div>`;
+function render(){
+ const now=new Date(),today=ymd(now),marks=get('marks'+code,{});let h='';
+ if(tab=='today')h=onDate(today).map(c=>row(esc(c.subject),esc(`${c.start}, room ${c.room}${c.note?', '+c.note:''}`),c.off?'':`<span>${[1,0].map(v=>`<button data-k="${esc(today+'|'+c.id)}" data-s="${esc(c.subject)}" data-v="${v}" class="${marks[today+'|'+c.id]?.v===v?(v?'yes':'no'):''}">${v?'Present':'Absent'}</button>`).join(' ')}</span>`)).join('')||'<p>No classes today.</p>';
+ if(tab=='week'){const days=[...Array(6)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)+i);return{d,l:onDate(ymd(d))}}),times=[...new Set(days.flatMap(x=>x.l.map(c=>c.start)))].sort();
+  h=times.length?`<div class="scroll"><table><tr><th></th>${days.map(x=>`<th>${x.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric'})}</th>`).join('')}</tr>${times.map(t=>`<tr><th>${t}</th>${days.map(x=>{const c=x.l.filter(c=>c.start==t);return`<td class="${c[0]?c[0].cls||'':'e'}">${c.map(c=>`<b>${esc(c.subject)}</b><br>${esc(c.room)}${c.note?'<br>'+c.note:''}`).join('<hr>')}</td>`}).join('')}</tr>`).join('')}</table></div>`:'<p>No classes yet.</p>';}
+ if(tab=='due')h=[...data.tasks].sort((a,b)=>a.due.localeCompare(b.due)).map(t=>row(esc(t.title),esc(`${t.subject}, due ${new Date(t.due).toLocaleString('en-IN')}`))).join('')||'<p>No assignments yet.</p>';
+ if(tab=='att')h=[...new Set(data.classes.map(c=>c.subject))].map(s=>{const l=Object.values(marks).filter(m=>m.s==s),p=l.filter(m=>m.v).length,pc=l.length?Math.round(p*100/l.length):0;
+  return row(esc(s),l.length?`${pc}% present (${p} of ${l.length})${pc<75?', low':''}`:'Nothing marked yet',`<div class="pie" style="background:${l.length?`conic-gradient(#0e7c5a ${pc}%,#d2284a 0)`:'#c9d3ee'}"></div>`)}).join('')||'<p>No subjects yet.</p>';
+ if(tab=='cal')h=[...data.calendar].sort((a,b)=>a.date.localeCompare(b.date)).map(calRow).join('')||'<p>No calendar yet.</p>';
+ $('#view').innerHTML=h;$('#cr').hidden=tab!='cr';
+ for(const b of $('#nav').children){b.className=b.dataset.t==tab?'on':'';if(b.dataset.t=='cr')b.hidden=!token}
+ const days=['','Mon','Tue','Wed','Thu','Fri','Sat'],v=$('#pick').value;
+ $('#pick').innerHTML=data.classes.map(c=>`<option value="${esc(c.id)}">${esc(c.subject)}, ${days[c.day]} ${esc(c.start)}</option>`).join('');if(v)$('#pick').value=v;
+ const ev=$('#edit').value;$('#edit').innerHTML='<option value="">New class</option>'+data.classes.map(c=>`<option value="${esc(c.id)}">Change ${esc(c.subject)}, ${days[c.day]} ${esc(c.start)}</option>`).join('');$('#edit').value=ev;
+ $('#remove').innerHTML=[['classes',c=>`${c.subject}, ${days[c.day]} ${c.start}`],['changes',c=>`Change on ${c.date}`],['tasks',c=>c.title],['calendar',c=>`${c.date} ${c.title}`]].flatMap(([k,f])=>data[k].map((x,i)=>row(esc(f(x)),'',`<button data-list="${k}" data-i="${i}">Remove</button>`))).join('');
+}
+function enter(){for(const x of ['start','create'])$('#'+x).hidden=true;$('#app').hidden=false;say('');render()}
+const on=(id,fn)=>$(id).onsubmit=async e=>{e.preventDefault();const f=e.target;say('Please wait…');try{if(await fn(Object.fromEntries(new FormData(f)))!==false)f.reset()}catch{say(id=='#login'?'Wrong email or password.':'That did not work. Check your connection or sign in again. A class code may already be taken.')}};
+async function join(c){const d=await api('/rest/v1/rpc/get_class','POST',{p_code:c});if(!d){say('No class with that code.');return false}code=c;data=fill(d);put('code',c);enter()}
+on('#join',v=>join(v.code.trim()));
+async function signedIn(session){token=session.access_token;
+ const [c]=await api('/rest/v1/classes?select=code,data');
+ if(c){code=c.code;data=fill(c.data);enter()}else{$('#start').hidden=true;$('#create').hidden=false;say('')}}
+on('#login',async v=>signedIn(await api('/auth/v1/token?grant_type=password','POST',v)));
+$('#signup').onclick=async()=>{const f=$('#login');if(!f.reportValidity())return;
+ try{const s=await api('/auth/v1/signup','POST',Object.fromEntries(new FormData(f)));if(!s.access_token)return say('Ask the site owner to turn off email confirmation.');await signedIn(s)}
+ catch{say('Could not create the account. Use a password of 6+ characters, or sign in if you already have one.')}};
+on('#create',async v=>{const c=v.code.trim();
+ try{await api('/rest/v1/rpc/cr_join','POST',{p_code:c})}catch{say('That code is already taken, or the request failed.');return false}
+ const [x]=await api('/rest/v1/classes?select=code,data&code=eq.'+encodeURIComponent(c));code=c;data=fill(x.data);tab='cr';enter();say('Class code: '+c)});
+async function save(change){const [cur]=await api('/rest/v1/classes?select=data&code=eq.'+encodeURIComponent(code));const next=fill(cur.data);change(next);
+ const r=await api('/rest/v1/classes?code=eq.'+encodeURIComponent(code),'PATCH',{data:next});if(!r.length)throw 0;data=next;render();say('Saved.')}
+const id=()=>Date.now().toString(36);
+on('#fClass',v=>save(d=>{const {cid,...c}=v,n={...c,day:+c.day,id:cid||id()},i=d.classes.findIndex(x=>x.id==cid);i<0?d.classes.push(n):d.classes[i]=n}));
+$('#edit').onchange=e=>{const c=data.classes.find(c=>c.id==e.target.value);if(c)for(const k of ['subject','day','start','end','room'])$('#fClass').elements[k].value=c[k]};
+on('#fCal',v=>save(d=>{const {names,...e}=v;d.calendar=d.calendar.filter(x=>!(x.date==e.date&&x.type==e.type));d.calendar.push({...e,end:e.date,subjects:names.split(',').map(x=>x.trim()).filter(Boolean).map(subject=>({subject}))})}));
+let found=[],kind='';
+for(const input of document.querySelectorAll('[data-kind]'))input.onchange=async()=>{const f=input.files[0];if(!f)return;
+ if(f.size>4e6){input.value='';return say('Choose a file under 4 MB.')}
+ kind=input.dataset.kind;$('#keep').hidden=true;$('#preview').textContent='';say('Reading your file…');
+ try{const url=await new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=no;x.readAsDataURL(f)});
+  const res=await api('/functions/v1/scan','POST',{kind,mime:f.type,file:url.split(',')[1]});
+  const date=/^\d{4}-\d\d-\d\d$/,time=/^\d\d:\d\d$/;
+  found=kind=='timetable'?res.filter(c=>c.subject&&c.day>=1&&c.day<=6&&time.test(c.start)).map((c,i)=>({subject:c.subject,day:+c.day,start:c.start,end:c.end||'',room:c.room||'TBA',id:id()+i}))
+   :res.filter(e=>e.title&&date.test(e.date));
+  $('#preview').innerHTML=found.map(c=>kind=='timetable'?row(esc(c.subject),esc(`${DN[c.day]} ${c.start}, room ${c.room}`)):calRow(c)).join('');
+  $('#keep').hidden=!found.length;say(found.length?'Check the result, then save.':'Nothing found. Try a clearer file.');
+ }catch{say('Scan failed. Check the scan function, or sign in again.')}
+ input.value='';
+};
+$('#keep').onclick=async()=>{try{await save(d=>{if(kind=='timetable'){d.classes=found;d.changes=[]}else d.calendar=found});found=[];$('#preview').textContent='';$('#keep').hidden=true}catch{say('Sign in again, then scan.')}};
+on('#fTask',v=>save(d=>d.tasks.push({...v,id:id()})));
+on('#fChange',v=>{const c=data.classes.find(c=>c.id==v.classId);
+ if(new Date(v.date+'T00:00').getDay()!=c.day){say('That date is not on this class’s weekday.');return false}
+ if(v.type=='move'&&!(v.newDate&&v.start)||v.type=='room'&&!v.room){say('Fill in the new details.');return false}
+ return save(d=>{d.changes=d.changes.filter(x=>!(x.classId==v.classId&&x.date==v.date));d.changes.push(v)})});
+$('#remove').onclick=async e=>{const {list,i}=e.target.dataset;if(list)try{{const gone=JSON.stringify(data[list][i]);await save(d=>d[list]=d[list].filter(x=>JSON.stringify(x)!=gone))}}catch{say('Sign in again to make changes.')}};
+$('#nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;say(tab=='cr'?'Class code: '+code:'');render()}};
+$('#view').onclick=e=>{const {k,s,v}=e.target.dataset;if(!k)return;const m=get('marks'+code,{});m[k]={s,v:+v};put('marks'+code,m);render()};
+$('#out').onclick=()=>{localStorage.removeItem('code');location.reload()};
+$('#alerts').onclick=async()=>{try{
+ if(await Notification.requestPermission()!='granted')return say('Allow notifications in your browser settings.');
+ await navigator.serviceWorker.register('sw.js');const sub=await(await navigator.serviceWorker.ready).pushManager.subscribe({userVisibleOnly:true,applicationServerKey:VAPID});
+ const r=await fetch(URL_+'/rest/v1/subs',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({endpoint:sub.endpoint,class_code:code,sub})});
+ say(r.ok?'Alerts are on.':r.status==409?'This device is already registered.':'Could not turn on alerts.');
+}catch{say('This browser could not turn on alerts.')}};
+$('#google').onclick=()=>location.href=URL_+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(location.origin+location.pathname);
+const back=new URLSearchParams(location.hash.slice(1)),got=back.get('access_token');
+if(location.hash)history.replaceState(null,'',location.pathname);
+if(got)signedIn({access_token:got}).catch(()=>say('Google sign-in did not finish. Try again.'));
+else if(back.get('error'))say('Google sign-in failed. Check the setup.');
+else if(get('code'))join(get('code')).catch(()=>say('Could not load your class.'));
+setInterval(async()=>{if(code&&!token)try{const d=await api('/rest/v1/rpc/get_class','POST',{p_code:code});if(d){data=fill(d);render()}}catch{}},60000);
+</script>
