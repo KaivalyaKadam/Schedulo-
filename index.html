@@ -29,7 +29,7 @@ td.x{background:#d2284a;color:#fff}td.m{background:#fdb022}td.e{background:#fff}
 <form id="create" hidden><h2>Create your class</h2><input name="code" placeholder="Class code (6+ characters)" minlength="6" required><button class="go">Continue</button></form>
 <div id="app" hidden>
  <p id="nav"><button data-t="today">Today</button> <button data-t="week">Week</button> <button data-t="due">Assignments</button> <button data-t="att">Attendance</button> <button data-t="cal">Calendar</button> <button data-t="cr">CR tools</button></p>
- <p><button id="alerts">Turn on alerts</button> <button id="out">Leave</button></p>
+ <p><button id="alerts">Turn on alerts</button> <button id="out">Log out</button></p>
  <div id="view"></div>
  <div id="cr" hidden>
   <h3>Scan timetable (PDF or photo)</h3><input type="file" data-kind="timetable" accept="image/*,application/pdf">
@@ -53,12 +53,15 @@ const $=s=>document.querySelector(s),say=t=>$('#msg').textContent=t;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let token='',code='',data,tab='today',off=0,day=0;
-async function api(path,method='GET',body){
+async function api(path,method='GET',body,retried){
  const h={apikey:KEY,'Content-Type':'application/json',Prefer:'return=representation'};
  if(token)h.Authorization='Bearer '+token;
  const r=await fetch(URL_+path,{method,headers:h,body:body&&JSON.stringify(body)}),t=await r.text();
+ if(r.status==401&&!retried&&get('cr')&&!path.startsWith('/auth/')){await renew();return api(path,method,body,true)}
  if(!r.ok)throw r.status;return t?JSON.parse(t):null;
 }
+function keepSession(x){token=x.access_token;if(x.refresh_token)put('cr',x.refresh_token)}
+async function renew(){token='';keepSession(await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:get('cr')}))}
 const fill=d=>({classes:[],changes:[],tasks:[],calendar:[],...d});
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -100,8 +103,9 @@ function render(){
 function enter(){for(const x of ['start','create'])$('#'+x).hidden=true;$('#app').hidden=false;say('');render()}
 const on=(id,fn)=>$(id).onsubmit=async e=>{e.preventDefault();const f=e.target;say('Please wait…');try{if(await fn(Object.fromEntries(new FormData(f)))!==false)f.reset()}catch{say(id=='#login'?'Wrong email or password.':'That did not work. Check your connection or sign in again. A class code may already be taken.')}};
 async function join(c){const d=await api('/rest/v1/rpc/get_class','POST',{p_code:c});if(!d){say('No class with that code.');return false}code=c;data=fill(d);put('code',c);enter()}
-on('#join',v=>join(v.code.trim()));
-async function signedIn(session){token=session.access_token;
+function forget(){localStorage.removeItem('cr');localStorage.removeItem('code')}
+on('#join',v=>{token='';localStorage.removeItem('cr');return join(v.code.trim())});
+async function signedIn(session){keepSession(session);
  const [c]=await api('/rest/v1/classes?select=code,data');
  if(c){code=c.code;data=fill(c.data);enter()}else{$('#start').hidden=true;$('#create').hidden=false;say('')}}
 on('#login',async v=>signedIn(await api('/auth/v1/token?grant_type=password','POST',v)));
@@ -140,7 +144,7 @@ on('#fChange',v=>{const c=data.classes.find(c=>c.id==v.classId);
 $('#remove').onclick=async e=>{const {list,i}=e.target.dataset;if(list)try{{const gone=JSON.stringify(data[list][i]);await save(d=>d[list]=d[list].filter(x=>JSON.stringify(x)!=gone))}}catch{say('Sign in again to make changes.')}};
 $('#nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;day=0;off=0;say(tab=='cr'?'Class code: '+code:'');render()}};
 $('#view').onclick=e=>{const {k,s,v,w,d}=e.target.dataset;if(d){day+=+d;return render()}if(w){off+=+w;return render()}if(!k)return;const m=get('marks'+code,{});m[k]={s,v:+v};put('marks'+code,m);render()};
-$('#out').onclick=()=>{localStorage.removeItem('code');location.reload()};
+$('#out').onclick=async()=>{if(token)await api('/auth/v1/logout?scope=local','POST').catch(()=>{});forget();location.reload()};
 $('#alerts').onclick=async()=>{try{
  if(await Notification.requestPermission()!='granted')return say('Allow notifications in your browser settings.');
  await navigator.serviceWorker.register('sw.js');const sub=await(await navigator.serviceWorker.ready).pushManager.subscribe({userVisibleOnly:true,applicationServerKey:VAPID});
@@ -150,8 +154,9 @@ $('#alerts').onclick=async()=>{try{
 $('#google').onclick=()=>location.href=URL_+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(location.origin+location.pathname);
 const back=new URLSearchParams(location.hash.slice(1)),got=back.get('access_token');
 if(location.hash)history.replaceState(null,'',location.pathname);
-if(got)signedIn({access_token:got}).catch(()=>say('Google sign-in did not finish. Try again.'));
+if(got)signedIn({access_token:got,refresh_token:back.get('refresh_token')}).catch(()=>say('Google sign-in did not finish. Try again.'));
 else if(back.get('error'))say('Google sign-in failed. Check the setup.');
+else if(get('cr'))renew().then(()=>signedIn({access_token:token})).catch(e=>{if(e==400||e==401||e==403){forget();say('Please sign in again.')}else say('Could not connect. Close and reopen the app.')});
 else if(get('code'))join(get('code')).catch(()=>say('Could not load your class.'));
 setInterval(async()=>{if(code&&!token)try{const d=await api('/rest/v1/rpc/get_class','POST',{p_code:code});if(d){data=fill(d);render()}}catch{}},60000);
 </script>
