@@ -117,16 +117,16 @@ $('#edit').onchange=e=>{const c=data.classes.find(c=>c.id==e.target.value);if(c)
 on('#fCal',v=>save(d=>{const {names,...e}=v;d.calendar=d.calendar.filter(x=>!(x.date==e.date&&x.type==e.type));d.calendar.push({...e,end:e.date,subjects:names.split(',').map(x=>x.trim()).filter(Boolean).map(subject=>({subject}))})}));
 let found=[],kind='';
 for(const input of document.querySelectorAll('[data-kind]'))input.onchange=async()=>{const f=input.files[0];if(!f)return;
- if(f.size>4e6){input.value='';return say('Choose a file under 4 MB.')}
- kind=input.dataset.kind;$('#keep').hidden=true;$('#preview').textContent='';say('Reading your file…');
+ if(f.size>4e6){input.value='';return $('#preview').textContent='This file is over 4 MB. Choose a smaller one.'}
+ kind=input.dataset.kind;$('#keep').hidden=true;$('#preview').textContent='Reading your file… please wait.';$('#preview').scrollIntoView({block:'center'});
  try{const url=await new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=no;x.readAsDataURL(f)});
   const res=await api('/functions/v1/scan','POST',{kind,mime:f.type,file:url.split(',')[1]});
   const date=/^\d{4}-\d\d-\d\d$/,time=/^\d\d:\d\d$/;
   found=kind=='timetable'?res.filter(c=>c.subject&&c.day>=1&&c.day<=6&&time.test(c.start)).map((c,i)=>({subject:c.subject,day:+c.day,start:c.start,end:c.end||'',room:c.room||'TBA',id:id()+i}))
    :res.filter(e=>e.title&&date.test(e.date));
-  $('#preview').innerHTML=found.map(c=>kind=='timetable'?row(esc(c.subject),esc(`${DN[c.day]} ${c.start}, room ${c.room}`)):calRow(c)).join('');
-  $('#keep').hidden=!found.length;say(found.length?'Check the result, then save.':'Nothing found. Try a clearer file.');
- }catch{say('Scan failed. Check the scan function, or sign in again.')}
+  $('#preview').innerHTML=found.map(c=>kind=='timetable'?row(esc(c.subject),esc(`${DN[c.day]} ${c.start}, room ${c.room}`)):calRow(c)).join('')||'Nothing found. Try a clearer file.';
+  $('#keep').hidden=!found.length;say('');
+ }catch(err){$('#preview').textContent='Scan failed: '+({401:'sign in again.',403:'create your class first.',404:'no function named scan was found.',502:'Google rejected the request. Check the API key and the scan logs.',500:'the scan function crashed. Check its logs.'}[err]||(typeof err=='number'?'error '+err:'could not reach the scan function. Check it is deployed with Verify JWT off.'))}
  input.value='';
 };
 $('#keep').onclick=async()=>{try{await save(d=>{if(kind=='timetable'){d.classes=found;d.changes=[]}else d.calendar=found});found=[];$('#preview').textContent='';$('#keep').hidden=true}catch{say('Sign in again, then scan.')}};
