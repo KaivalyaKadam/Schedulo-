@@ -52,7 +52,7 @@ const URL_='https://dsciyevayeysvsaqsizs.supabase.co',KEY='sb_publishable_ET86rx
 const $=s=>document.querySelector(s),say=t=>$('#msg').textContent=t;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-let token='',code='',data,tab='today';
+let token='',code='',data,tab='today',off=0;
 async function api(path,method='GET',body){
  const h={apikey:KEY,'Content-Type':'application/json',Prefer:'return=representation'};
  if(token)h.Authorization='Bearer '+token;
@@ -82,8 +82,9 @@ const row=(a,b,x='')=>`<div class="row"><div><b>${a}</b><small>${b}</small></div
 function render(){
  const now=new Date(),today=ymd(now),marks=get('marks'+code,{});let h='';
  if(tab=='today')h=onDate(today).map(c=>row(esc(c.subject),esc(`${c.start}, room ${c.room}${c.note?', '+c.note:''}`),c.off?'':`<span>${[1,0].map(v=>`<button data-k="${esc(today+'|'+c.id)}" data-s="${esc(c.subject)}" data-v="${v}" class="${marks[today+'|'+c.id]?.v===v?(v?'yes':'no'):''}">${v?'Present':'Absent'}</button>`).join(' ')}</span>`)).join('')||'<p>No classes today.</p>';
- if(tab=='week'){const days=[...Array(6)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)+i);return{d,l:onDate(ymd(d))}}),times=[...new Set(days.flatMap(x=>x.l.map(c=>c.start)))].sort();
-  h=times.length?`<div class="scroll"><table><tr><th></th>${days.map(x=>`<th>${x.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric'})}</th>`).join('')}</tr>${times.map(t=>`<tr><th>${t}</th>${days.map(x=>{const c=x.l.filter(c=>c.start==t);return`<td class="${c[0]?c[0].cls||'':'e'}">${c.map(c=>`<b>${esc(c.subject)}</b><br>${esc(c.room)}${c.note?'<br>'+c.note:''}`).join('<hr>')}</td>`}).join('')}</tr>`).join('')}</table></div>`:'<p>No classes yet.</p>';}
+ if(tab=='week'){const days=[...Array(6)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)+i+off*7);return{d,l:onDate(ymd(d))}}),times=[...new Set(days.flatMap(x=>x.l.map(c=>c.start)))].sort();
+  h=times.length?`<div class="scroll"><table><tr><th></th>${days.map(x=>`<th>${x.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}</th>`).join('')}</tr>${times.map(t=>`<tr><th>${t}</th>${days.map(x=>{const c=x.l.filter(c=>c.start==t);return`<td class="${c[0]?c[0].cls||'':'e'}">${c.map(c=>`<b>${esc(c.subject)}</b><br>${esc(c.room)}${c.note?'<br>'+c.note:''}`).join('<hr>')}</td>`}).join('')}</tr>`).join('')}</table></div>`:'<p>No classes this week.</p>';
+  h=`<p><button data-w="-1">Previous</button> <button data-w="1">Next</button></p><h3>${off==0?'This week':off==1?'Next week':off==-1?'Last week':'Week of '+days[0].d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})}</h3>`+h;}
  if(tab=='due')h=[...data.tasks].sort((a,b)=>a.due.localeCompare(b.due)).map(t=>row(esc(t.title),esc(`${t.subject}, due ${new Date(t.due).toLocaleString('en-IN')}`))).join('')||'<p>No assignments yet.</p>';
  if(tab=='att')h=[...new Set(data.classes.map(c=>c.subject))].map(s=>{const l=Object.values(marks).filter(m=>m.s==s),p=l.filter(m=>m.v).length,pc=l.length?Math.round(p*100/l.length):0;
   return row(esc(s),l.length?`${pc}% present (${p} of ${l.length})${pc<75?', low':''}`:'Nothing marked yet',`<div class="pie" style="background:${l.length?`conic-gradient(#0e7c5a ${pc}%,#d2284a 0)`:'#c9d3ee'}"></div>`)}).join('')||'<p>No subjects yet.</p>';
@@ -137,7 +138,7 @@ on('#fChange',v=>{const c=data.classes.find(c=>c.id==v.classId);
  return save(d=>{d.changes=d.changes.filter(x=>!(x.classId==v.classId&&x.date==v.date));d.changes.push(v)})});
 $('#remove').onclick=async e=>{const {list,i}=e.target.dataset;if(list)try{{const gone=JSON.stringify(data[list][i]);await save(d=>d[list]=d[list].filter(x=>JSON.stringify(x)!=gone))}}catch{say('Sign in again to make changes.')}};
 $('#nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;say(tab=='cr'?'Class code: '+code:'');render()}};
-$('#view').onclick=e=>{const {k,s,v}=e.target.dataset;if(!k)return;const m=get('marks'+code,{});m[k]={s,v:+v};put('marks'+code,m);render()};
+$('#view').onclick=e=>{const {k,s,v,w}=e.target.dataset;if(w){off+=+w;return render()}if(!k)return;const m=get('marks'+code,{});m[k]={s,v:+v};put('marks'+code,m);render()};
 $('#out').onclick=()=>{localStorage.removeItem('code');location.reload()};
 $('#alerts').onclick=async()=>{try{
  if(await Notification.requestPermission()!='granted')return say('Allow notifications in your browser settings.');
